@@ -1,0 +1,60 @@
+# Main deployment: Podinfo (application) + Valkey (cache)
+name: mst
+
+services:
+  # One-shot helper: gives the Podinfo user (UID 100, GID 101) ownership of /data,
+  # then exits. A new volume belongs to root, so without this Podinfo cannot write.
+  volume-init:
+    image: stefanprodan/podinfo:${PODINFO_VERSION:?set PODINFO_VERSION in .env}
+    user: "0:0"
+    command: ["chown", "-R", "100:101", "/data"]
+    network_mode: none
+    volumes:
+      - podinfo-data:/data
+
+  podinfo:
+    image: stefanprodan/podinfo:${PODINFO_VERSION:?set PODINFO_VERSION in .env}
+    command:
+      - ./podinfo  #Podinfo saves files in the data folder and uses Valkey as its cache.
+      - --port=9898 
+      - --data-path=/data
+      - --cache-server=tcp://valkey:6379
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${HOST_PORT:-9898}:9898"
+    volumes:
+      - podinfo-data:/data
+    networks:
+      - app-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9898/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:?set VALKEY_VERSION in .env}
+    # Pure cache: nothing is written to disk
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - app-net
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # No "ports:" section: Valkey is reachable only inside app-net
+
+networks:
+  app-net:
+    name: mst-net
+
+volumes:
+  podinfo-data:
+    name: mst-podinfo-data

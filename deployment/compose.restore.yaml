@@ -1,0 +1,16 @@
+# Restore test: a fresh Podinfo instance on a DIFFERENT volume (task A3 / T09)
+name: mst-restore
+
+services:
+  podinfo-restore:
+    image: stefanprodan/podinfo:${PODINFO_VERSION:?set PODINFO_VERSION in .env}
+    command: ["./podinfo", "--port=9898", "--data-path=/data"]
+    ports:
+      - "127.0.0.1:${RESTORE_PORT:-9899}:9898"
+    volumes:
+      - restore-data:/data
+
+volumes:
+  restore-data:
+    name: mst-restore-data
+    external: true   # created and filled by scripts/07_backup_restore.sh
